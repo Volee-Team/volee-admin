@@ -28,7 +28,9 @@ const exp = Math.floor(Date.now() / 1000) + 3600;
 const SESSION = { access_token: `${b64({ alg: "HS256", typ: "JWT" })}.${b64({ sub: UID, exp })}.c2ln`, refresh_token: "r",
                   token_type: "bearer", expires_in: 3600, expires_at: exp, user: USER };
 
-const SEASON = { id: "s1", name: "Fall", state: "upcoming", bracket: "adult" };
+const SEASON = { id: "s1", name: "Fall", state: "upcoming", bracket: "adult", ladders: 2, teams: 0, open_challenges: 0, lifecycle_managed: true,
+                 registration_opens_on: "2027-01-01", registration_closes_on: "2027-02-01", late_registration_ends_on: "2027-02-08", starts_on: "2027-02-01", ends_on: "2027-06-01" };
+const SINGLES = [{ id: "x1", number: 1, name: "One", starts_on: "2026-07-01", ends_on: "2026-10-31", status: "current" }];
 const player = (over = {}) => ({
   profile: { id: "p1", display_name: "Pat Example", email: "pat@example.test", city: "Atlanta", gender: "Mens", ntrp: 3.5, tier: null,
              date_of_birth: "1990-01-02", rating: 350, no_show_count: 0, managing: false, hidden: false, ...over },
@@ -39,6 +41,7 @@ const BASE = {
   admin_find_players: [{ id: "p1", display_name: "Pat Example", email: "pat@example.test" }],
   admin_player: player(), admin_player_flags: { is_admin: false, suspension: null },
   admin_singles_challenges: [{ id: "c1", from_player: "A", to_player: "B", status: "accepted", scheduled_for: "2025-03-04T15:00:00Z" }],
+  admin_seasons: [SEASON], admin_singles_seasons: SINGLES, admin_set_season_state: null, admin_set_season_managed: null, admin_save_singles_season: null,
   admin_singles_matches: [], admin_doubles_matches: [], admin_flex_requests: [], admin_update_player: null,
 };
 
@@ -154,6 +157,57 @@ const tests = {
     await t.page.click("#toggle-admin"); await t.page.keyboard.press("Enter"); await wait(200);
     assert.equal(t.of("admin_set_admin").length, 0);
     assert.equal(await t.page.evaluate(() => document.activeElement.id), "toggle-admin");
+  },
+  async "signing out is for this browser only"() {
+    const t = await open(); await t.page.waitForSelector(".tile"); await t.page.click("#signout"); await t.page.waitForSelector("#signin-form");
+    assert.deepEqual(t.logouts, ["local"]);
+  },
+  async "cancelling a stage or automatic-move change puts the control back"() {
+    const t = await open(); await t.page.click('[data-tab="seasons"]');
+    await t.page.selectOption("[data-state]", "active"); await t.page.click('[data-x="no"]');
+    assert.equal(await t.page.inputValue("[data-state]"), "upcoming");
+    await t.page.click("[data-managed]"); await t.page.click('[data-x="no"]');
+    assert.equal(await t.page.isChecked("[data-managed]"), true);
+    assert.equal(t.of("admin_set_season_state").length + t.of("admin_set_season_managed").length, 0);
+  },
+  async "cancelling another box doesn't undo a change still being saved"() {
+    let state = "upcoming";
+    const t = await open({ admin_seasons: () => [{ ...SEASON, state }], admin_set_season_state: async ({ p_state }) => { await wait(600); state = p_state; return null; } });
+    await t.page.click('[data-tab="seasons"]'); await t.page.selectOption("[data-state]", "active"); await t.page.click('[data-x="yes"]');
+    await t.page.click("#run-tick"); await t.page.click('[data-x="no"]'); await t.page.waitForSelector("text=Season moved to active"); await wait(300);
+    assert.equal(await t.page.inputValue("[data-state]"), "active");
+    assert.equal(t.of("admin_seasons").length, 2);
+  },
+  async "a season saves the dates its box showed"() {
+    const t = await open(); await t.page.click('[data-tab="seasons"]');
+    await t.page.fill("[data-sname]", "Uno"); await t.page.click("[data-ssave]");
+    await t.page.evaluate(() => { document.querySelector("[data-sname]").value = "Else"; });
+    await t.page.click('[data-x="yes"]'); await t.page.waitForSelector("text=Season saved");
+    assert.deepEqual(t.of("admin_save_singles_season")[0].args, { p_id: "x1", p_name: "Uno", p_starts_on: "2026-07-01", p_ends_on: "2026-10-31" });
+  },
+  async "the next season is suggested as four calendar months"() {
+    const t = await open(); await t.page.click('[data-tab="seasons"]');
+    assert.equal(await t.page.inputValue('#new-singles [name="end"]'), "2027-02-28");
+  },
+  async "a refresh that fails after a save says so instead of loading forever"() {
+    let n = 0;
+    const t = await open({ admin_player: () => (n++ ? new Error("gone") : player()) }); await openPlayer(t);
+    await t.page.fill('[name="city"]', "Charlotte"); await t.page.click("#edit-player button"); await t.page.click('[data-x="yes"]');
+    await t.page.waitForSelector("text=Couldn't load this. gone");
+  },
+  async "a player with both levels can be switched to the other one"() {
+    const t = await open({ admin_player: player({ tier: 1 }) }); await openPlayer(t);
+    await t.page.selectOption('[name="level_type"]', "ntrp"); await t.page.click("#edit-player button"); await t.page.click('[data-x="yes"]');
+    await t.page.waitForSelector("text=Saved");
+    assert.deepEqual(t.of("admin_update_player")[0].args.p_patch, { ntrp: 3.5 });
+  },
+  async "a city announcement carries the city, and Tab stays in the box"() {
+    const t = await open({ admin_announce: 4 }); await t.page.click('[data-tab="announce"]'); await t.page.selectOption('[name="audience"]', "city");
+    await t.page.fill('#announce [name="city"]', "Atlanta"); await t.page.fill('[name="title"]', "Hi"); await t.page.fill('[name="body"]', "B");
+    await t.page.click('#announce [type="submit"]'); await t.page.waitForSelector(".modal");
+    for (let i = 0; i < 3; i++) { await t.page.keyboard.press("Tab"); assert.ok(await t.page.evaluate(() => Boolean(document.activeElement.closest(".modal")))); }
+    await t.page.click('[data-x="yes"]'); await t.page.waitForSelector("text=Sent to 4 people");
+    assert.equal(t.of("admin_announce").at(-1).args.p_city, "Atlanta");
   },
   async "dates from another year show the year"() {
     const t = await open(); await t.page.click('[data-tab="matches"]'); await t.page.waitForSelector("text=2025");

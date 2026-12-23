@@ -9,7 +9,7 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src https://nkkgpoohmndngvivttdc.supabase.co; img-src 'self' data:; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <title>Volee Admin</title>
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v=2">
 </head>
 <body>
 <div id="signin" class="signin hidden">
@@ -58,7 +58,8 @@
   </div>
 <div id="toast" class="toast hidden" role="status"></div>
 
+<!-- Raise ?v= with each change, so a browser never pairs a cached old file with a new page. -->
 <script src="vendor/supabase-js-2.120.0.js"></script>
-<script type="module" src="app.js"></script>
+<script type="module" src="app.js?v=2"></script>
 </body>
 </html>

@@ -48,7 +48,6 @@ function ask({ title, body = "", confirm = "Confirm", danger = false, input = nu
       wrap.remove();
       document.removeEventListener("keydown", key);
       if (opener?.isConnected) opener.focus();
-      if (!ok) ask.cancelled = true;
       resolve(ok ? (input !== null ? field.value.trim() : true) : (input !== null ? null : false));
     };
     const key = (e) => { if (e.key === "Escape") done(false); if (e.key === "Enter" && e.target === field) { e.preventDefault(); done(true); }
@@ -142,13 +141,14 @@ function show(tab) {
   document.querySelectorAll("main > section").forEach((s) => s.classList.toggle("hidden", s.id !== "tab-" + tab));
   reloadTab(tab);
 }
+const reloadTab = (tab) => guarded(() => $("#tab-" + tab), loaders[tab]);
 // A failed load says so where the content would be, with a way to try again.
-function reloadTab(tab) {
-  loaders[tab]().catch((e) => {
+function guarded(box, load) {
+  load().catch((e) => {
     toast(e.message, true);
-    const el = $("#tab-" + tab);
+    const el = box();
     el.innerHTML = `<div class="card"><p>Couldn't load this. ${esc(e.message)}</p><button class="btn">Try again</button></div>`;
-    el.querySelector("button").onclick = () => reloadTab(tab);
+    el.querySelector("button").onclick = () => guarded(box, load);
   });
 }
 document.querySelectorAll("nav button").forEach((b) => b.addEventListener("click", () => show(b.dataset.tab)));
@@ -198,6 +198,7 @@ const addMonths = (iso, n) => {
   return new Date(Date.UTC(y, m - 1 + n, Math.min(dd, last))).toISOString().slice(0, 10);
 };
 
+const reloadSeasons = () => reloadTab("seasons");
 async function loadSeasons() {
   const el = $("#tab-seasons");
   el.innerHTML = `<p class="muted">Loading…</p>`;
@@ -254,31 +255,30 @@ async function loadSeasons() {
   el.querySelectorAll("[data-ssave]").forEach((b) => (b.onclick = () => act(async () => {
     const id = b.dataset.ssave;
     const nm = el.querySelector(`[data-sname="${id}"]`).value, st = el.querySelector(`[data-sstart="${id}"]`).value, en = el.querySelector(`[data-send="${id}"]`).value;
-    if (!(await ask({ title: `Save ${nm}?`, body: `${esc(day(st))} → ${esc(day(en))}. The app's season label, "days left" and the junior-to-adult switch all follow these dates.`, confirm: "Save season" }))) return;
-    await rpc("admin_save_singles_season", { p_id: id, p_name: el.querySelector(`[data-sname="${id}"]`).value,
-      p_starts_on: el.querySelector(`[data-sstart="${id}"]`).value, p_ends_on: el.querySelector(`[data-send="${id}"]`).value });
+    if (!(await ask({ title: `Save ${nm}?`, body: `${esc(day(st))} → ${esc(day(en))}. The app's season label, "days left" and the junior-to-adult switch all follow these dates.`, confirm: "Save season" }))) return false;
+    await rpc("admin_save_singles_season", { p_id: id, p_name: nm, p_starts_on: st, p_ends_on: en });
     toast("Season saved");
-  }, loadSeasons)));
+  }, reloadSeasons)));
   el.querySelectorAll("[data-sdel]").forEach((b) => (b.onclick = () => act(async () => {
-    if (!(await ask({ title: "Delete this upcoming season?", body: "It hasn't started, so nothing is lost.", confirm: "Delete", danger: true }))) return;
+    if (!(await ask({ title: "Delete this upcoming season?", body: "It hasn't started, so nothing is lost.", confirm: "Delete", danger: true }))) return false;
     await rpc("admin_delete_singles_season", { p_id: b.dataset.sdel });
     toast("Season deleted");
-  }, loadSeasons)));
+  }, reloadSeasons)));
   $("#new-singles").onsubmit = (e) => {
     e.preventDefault();
     const f = new FormData(e.target);
     act(async () => {
-      if (!(await ask({ title: `Add ${f.get("name")}?`, body: `${esc(day(f.get("start")))} → ${esc(day(f.get("end")))}.`, confirm: "Add season" }))) return;
+      if (!(await ask({ title: `Add ${f.get("name")}?`, body: `${esc(day(f.get("start")))} → ${esc(day(f.get("end")))}.`, confirm: "Add season" }))) return false;
       await rpc("admin_save_singles_season", { p_id: null, p_name: f.get("name"), p_starts_on: f.get("start"), p_ends_on: f.get("end") });
       toast("Season added");
-    }, loadSeasons);
+    }, reloadSeasons);
   };
 
   // doubles
   $("#run-tick").onclick = () => act(async () => {
-    if (!(await ask({ title: "Run the daily tick now?", body: "Seasons that move by date go to today's stage, and any registration reminders that are due are sent to players.", confirm: "Run it" }))) return;
+    if (!(await ask({ title: "Run the daily tick now?", body: "Seasons that move by date go to today's stage, and any registration reminders that are due are sent to players.", confirm: "Run it" }))) return false;
     toast("Tick ran: " + JSON.stringify(await rpc("admin_run_season_tick")));
-  }, loadSeasons);
+  }, reloadSeasons);
   const nf = $("#new-doubles");
   nf.starts.onchange = () => {
     const s = nf.starts.value; if (!s) return;
@@ -289,39 +289,41 @@ async function loadSeasons() {
     const f = new FormData(nf);
     const regions = String(f.get("regions")).split(",").map((x) => x.trim()).filter(Boolean);
     act(async () => {
-      if (!(await ask({ title: `Create ${f.get("name")}?`, body: `Regions: ${esc(regions.join(", "))}. Registration opens ${esc(day(f.get("opens")))}; the season runs ${esc(day(f.get("starts")))} → ${esc(day(f.get("ends")))}.${f.get("managed") === "on" ? " Players get registration reminders once it opens." : ""}`, confirm: "Create season" }))) return;
+      if (!(await ask({ title: `Create ${f.get("name")}?`, body: `Regions: ${esc(regions.join(", "))}. Registration opens ${esc(day(f.get("opens")))}; the season runs ${esc(day(f.get("starts")))} → ${esc(day(f.get("ends")))}.${f.get("managed") === "on" ? " Players get registration reminders once it opens." : ""}`, confirm: "Create season" }))) return false;
       await rpc("admin_create_doubles_season", {
         p_name: f.get("name"), p_bracket: "adult", p_registration_opens_on: f.get("opens"),
         p_registration_closes_on: f.get("closes"), p_late_registration_ends_on: f.get("late"),
         p_starts_on: f.get("starts"), p_ends_on: f.get("ends"), p_regions: regions, p_managed: f.get("managed") === "on" });
       toast("Season created");
-    }, loadSeasons);
+    }, reloadSeasons);
   };
   el.querySelectorAll("[data-state]").forEach((sel) => (sel.onchange = () => act(async () => {
-    if (!(await ask({ title: `Move this season to "${sel.value.replaceAll("_", " ")}"?`, body: "Players see the change straight away. Closing a season ends open challenges.", confirm: "Move it", danger: ["closed", "archived"].includes(sel.value) }))) return;
+    if (!(await ask({ title: `Move this season to "${sel.value.replaceAll("_", " ")}"?`, body: "Players see the change straight away. Closing a season ends open challenges.", confirm: "Move it", danger: ["closed", "archived"].includes(sel.value) }))) return false;
     await rpc("admin_set_season_state", { p_season: sel.dataset.state, p_state: sel.value });
     toast("Season moved to " + sel.value.replaceAll("_", " "));
-  }, loadSeasons, () => { sel.value = [...sel.options].find((o) => o.defaultSelected).value; })));
+  }, reloadSeasons, () => { sel.value = [...sel.options].find((o) => o.defaultSelected).value; })));
   el.querySelectorAll("[data-managed]").forEach((cb) => (cb.onchange = () => act(async () => {
     if (!(await ask({ title: cb.checked ? "Move this season by date automatically?" : "Stop moving this season automatically?",
-        body: cb.checked ? "The daily tick will move it through registration, active and closed on its dates, and send registration reminders." : "It will stay at its current stage until you move it.", confirm: "Yes" }))) return;
+        body: cb.checked ? "The daily tick will move it through registration, active and closed on its dates, and send registration reminders." : "It will stay at its current stage until you move it.", confirm: "Yes" }))) return false;
     await rpc("admin_set_season_managed", { p_season: cb.dataset.managed, p_managed: cb.checked });
     toast(cb.checked ? "Now moves by date automatically" : "Now only moves when you move it");
-  }, loadSeasons, () => { cb.checked = cb.defaultChecked; })));
+  }, reloadSeasons, () => { cb.checked = cb.defaultChecked; })));
   el.querySelectorAll("[data-savedates]").forEach((b) => (b.onclick = () => act(async () => {
-    const id = b.dataset.savedates, v = (k) => el.querySelector(`[data-d="${id}-${k}"]`).value;
-    if (!(await ask({ title: `Save ${v("name")}?`, body: `Registration ${esc(day(v("opens")))} → ${esc(day(v("closes")))} (late until ${esc(day(v("late")))}); season ${esc(day(v("starts")))} → ${esc(day(v("ends")))}.`, confirm: "Save season" }))) return;
+    const id = b.dataset.savedates;
+    const now = Object.fromEntries(["name", "opens", "closes", "late", "starts", "ends"].map((k) => [k, el.querySelector(`[data-d="${id}-${k}"]`).value]));
+    const v = (k) => now[k]; // what the box shows is what is saved
+    if (!(await ask({ title: `Save ${v("name")}?`, body: `Registration ${esc(day(v("opens")))} → ${esc(day(v("closes")))} (late until ${esc(day(v("late")))}); season ${esc(day(v("starts")))} → ${esc(day(v("ends")))}.`, confirm: "Save season" }))) return false;
     await rpc("admin_update_doubles_season", { p_id: id, p_name: v("name"), p_registration_opens_on: v("opens"),
       p_registration_closes_on: v("closes"), p_late_registration_ends_on: v("late"), p_starts_on: v("starts"), p_ends_on: v("ends") });
     toast("Season updated");
-  }, loadSeasons)));
+  }, reloadSeasons)));
   el.querySelectorAll("[data-addladder]").forEach((b) => (b.onclick = () => act(async () => {
     const region = await ask({ title: "Add a region", body: "Creates Men's and Women's ladders there for this season.", input: "e.g. Atlanta", confirm: "Add region" });
-    if (!region) return;
+    if (!region) return false;
     await rpc("admin_add_ladder", { p_season: b.dataset.addladder, p_region: region });
     toast("Ladders added for " + region);
-  }, loadSeasons)));
-  el.querySelectorAll("[data-teams]").forEach((b) => (b.onclick = () => loadTeams(b.dataset.teams).catch((e) => toast(e.message, true))));
+  }, reloadSeasons)));
+  el.querySelectorAll("[data-teams]").forEach((b) => (b.onclick = () => reloadTeams(b.dataset.teams)));
 }
 
 function seasonCard(s) {
@@ -351,6 +353,7 @@ function seasonCard(s) {
   </div>`;
 }
 
+const reloadTeams = (id) => guarded(() => $("#teams-" + id), () => loadTeams(id));
 async function loadTeams(seasonId) {
   const box = $("#teams-" + seasonId);
   box.innerHTML = `<p class="muted">Loading teams…</p>`;
@@ -363,27 +366,25 @@ async function loadTeams(seasonId) {
       <td><select data-tstate="${t.id}" aria-label="Team state" style="width:auto">${states.map((x) => `<option ${x === t.state ? "selected" : ""}>${x}</option>`).join("")}</select></td>
       <td><button class="btn" data-tsave="${t.id}">Save</button></td></tr>`).join("")}</table>` : `<p class="muted">No teams in this season.</p>`;
   box.querySelectorAll("[data-tsave]").forEach((b) => (b.onclick = () => act(async () => {
-    const id = b.dataset.tsave, st = box.querySelector(`[data-tstate="${id}"]`).value;
-    if (!(await ask({ title: "Save this team?", body: `Status: ${esc(st)}.${["withdrawn", "disqualified", "dissolved"].includes(st) ? " The team drops off the ladder." : ""}`, confirm: "Save team", danger: ["disqualified", "dissolved"].includes(st) }))) return;
-    await rpc("admin_update_team", { p_id: id, p_name: box.querySelector(`[data-tname="${id}"]`).value, p_state: box.querySelector(`[data-tstate="${id}"]`).value });
+    const id = b.dataset.tsave, nm = box.querySelector(`[data-tname="${id}"]`).value, st = box.querySelector(`[data-tstate="${id}"]`).value;
+    if (!(await ask({ title: "Save this team?", body: `Status: ${esc(st)}.${["withdrawn", "disqualified", "dissolved"].includes(st) ? " The team drops off the ladder." : ""}`, confirm: "Save team", danger: ["disqualified", "dissolved"].includes(st) }))) return false;
+    await rpc("admin_update_team", { p_id: id, p_name: nm, p_state: st });
     toast("Team saved");
-  }, () => loadTeams(seasonId))));
+  }, () => reloadTeams(seasonId))));
   box.querySelectorAll("[data-rm]").forEach((b) => (b.onclick = () => act(async () => {
-    if (!(await ask({ title: `Remove ${b.dataset.rmname} from this team?`, body: "Admins can do this even after rosters lock. A team left with fewer than two players can't play.", confirm: "Remove", danger: true }))) return;
+    if (!(await ask({ title: `Remove ${b.dataset.rmname} from this team?`, body: "Admins can do this even after rosters lock. A team left with fewer than two players can't play.", confirm: "Remove", danger: true }))) return false;
     await rpc("admin_remove_team_member", { p_member: b.dataset.rm });
     toast("Removed");
-  }, () => loadTeams(seasonId))));
+  }, () => reloadTeams(seasonId))));
 }
 
 // Run an action, then reload the section it belongs to. If it was cancelled
-// or failed, leave the page alone so nothing typed is lost; `undo` puts back
-// a control that already shows the new value.
+// (fn returns false) or failed, leave the page alone so nothing typed is lost;
+// `undo` puts back a control that already shows the new value.
 async function act(fn, reload, undo) {
-  ask.cancelled = false;
-  try { await fn(); }
-  catch (e) { toast(e.message, true); undo?.(); return; }
-  if (ask.cancelled) return undo?.();
-  reload?.().catch((e) => toast(e.message, true));
+  try { if ((await fn()) === false) return undo?.(); }
+  catch (e) { toast(e.message, true); return undo?.(); }
+  reload?.();
 }
 
 // ---------------------------------------------------------------- players
@@ -403,11 +404,12 @@ $("#player-q").addEventListener("input", (e) => {
             .map((r) => `<tr class="click" data-player="${r.id}"><td><button class="link">${esc(r.display_name)}</button> ${r.minor ? '<span class="pill warn">U18</span>' : ""}${r.test_account ? ' <span class="pill">test</span>' : ""}${r.hidden ? ' <span class="pill">hidden</span>' : ""}</td><td>${esc(r.username ?? "")}</td><td>${esc(r.email)}</td><td>${esc(r.city ?? "")}</td><td>${r.ntrp ? "NTRP " + esc(r.ntrp) : r.tier ? "Tier " + esc(r.tier) : r.managing ? "Manager" : "—"}</td><td>${day(r.joined_at)}</td><td>${when(r.last_sign_in_at)}</td></tr>`)
             .join("")}</table></div>`
         : `<p class="muted">No players match.</p>`;
-      document.querySelectorAll("[data-player]").forEach((tr) => (tr.onclick = () => loadPlayer(tr.dataset.player).catch((e) => toast(e.message, true))));
+      document.querySelectorAll("[data-player]").forEach((tr) => (tr.onclick = () => reloadPlayer(tr.dataset.player)));
     } catch (err) { toast(err.message, true); }
   }, 250);
 });
 
+const reloadPlayer = (id) => guarded(() => $("#player-detail"), () => loadPlayer(id));
 async function loadPlayer(id) {
   const el = $("#player-detail");
   el.innerHTML = `<p class="muted">Loading…</p>`;
@@ -456,7 +458,8 @@ async function loadPlayer(id) {
     <h2>Reports against them</h2><div class="card">${table(d.reports_against, ["reporter", "reason", "note", "created_at", "resolved"])}</div>
     <h2>Doubles</h2><div class="card">${table(d.doubles_teams, ["name", "state", "member_status"])}</div>`;
 
-  const reload = () => loadPlayer(id);
+  const reload = () => reloadPlayer(id);
+  const levelType = $("#edit-player").level_type.value;
   $("#edit-player").onsubmit = (e) => {
     e.preventDefault();
     const f = new FormData(e.target);
@@ -473,28 +476,32 @@ async function loadPlayer(id) {
     if (f.get("level_type") === "tier") { if (!f.get("tier")) return toast("Pick a tier", true); form.tier = Number(f.get("tier")); }
     const was = { ...p, is_hidden: Boolean(p.hidden), no_show_count: p.no_show_count ?? 0 };
     const patch = Object.fromEntries(Object.entries(form).filter(([k, v]) => String(v ?? "") !== String(was[k] ?? "")));
+    // Some players have both an NTRP and a tier; switching which one counts is
+    // a change even when its number isn't.
+    const type = f.get("level_type");
+    if (type && type !== levelType) patch[type] = form[type];
     const changed = Object.entries(patch).map(([k, v]) => `${k.replaceAll("_", " ")}: ${v ?? "none"}`);
     if (!changed.length) return toast("Nothing changed");
     act(async () => {
-      if (!(await ask({ title: `Save changes to ${p.display_name}?`, body: changed.map(esc).join("<br>"), confirm: "Save changes" }))) return;
+      if (!(await ask({ title: `Save changes to ${p.display_name}?`, body: changed.map(esc).join("<br>"), confirm: "Save changes" }))) return false;
       await rpc("admin_update_player", { p_id: id, p_patch: patch }); toast("Saved");
     }, reload);
   };
   if ($("#suspend")) $("#suspend").onclick = () => act(async () => {
     const reason = await ask({ title: `Suspend ${p.display_name}?`, body: "They're signed out everywhere, can't sign back in, and nobody can see them. You can lift it later.", input: "Reason (optional)", confirm: "Suspend", danger: true });
-    if (reason === null) return;
+    if (reason === null) return false;
     await rpc("admin_suspend_player", { p_id: id, p_reason: reason });
     toast("Suspended");
   }, reload);
   if ($("#unsuspend")) $("#unsuspend").onclick = () => act(async () => {
-    if (!(await ask({ title: `Lift ${p.display_name}'s suspension?`, body: "They can sign in again and are visible as before.", confirm: "Lift suspension" }))) return;
+    if (!(await ask({ title: `Lift ${p.display_name}'s suspension?`, body: "They can sign in again and are visible as before.", confirm: "Lift suspension" }))) return false;
     await rpc("admin_unsuspend_player", { p_id: id });
     toast("Suspension lifted");
   }, reload);
   $("#toggle-admin").onclick = () => act(async () => {
     const on = !flags.is_admin;
     if (!(await ask({ title: on ? `Give ${p.display_name} full admin access?` : `Remove ${p.display_name}'s admin access?`,
-        body: on ? "They'll be able to do everything on this site: edit and suspend players, run seasons, and message everyone." : "They lose access to this site and the app's Admin screen.", confirm: on ? "Make admin" : "Remove admin", danger: true }))) return;
+        body: on ? "They'll be able to do everything on this site: edit and suspend players, run seasons, and message everyone." : "They lose access to this site and the app's Admin screen.", confirm: on ? "Make admin" : "Remove admin", danger: true }))) return false;
     await rpc("admin_set_admin", { p_id: id, p_on: on });
     toast(on ? "Admin access granted" : "Admin access removed");
   }, reload);
@@ -502,6 +509,7 @@ async function loadPlayer(id) {
 
 // ---------------------------------------------------------------- matches
 
+const reloadMatches = () => reloadTab("matches");
 async function loadMatches() {
   const el = $("#tab-matches");
   el.innerHTML = `<p class="muted">Loading…</p>`;
@@ -531,25 +539,25 @@ async function loadMatches() {
       <td>${r.state === "open" ? `<button class="btn danger" data-fcancel="${r.id}">Cancel</button>` : ""}</td></tr>`).join("")}</table>` : `<p class="muted">None.</p>`}</div>`;
 
   el.querySelectorAll("[data-accept]").forEach((b) => (b.onclick = () => act(async () => {
-    if (!(await ask({ title: "Accept the reported score?", body: "Ratings and the ladder update as if both players had confirmed it.", confirm: "Accept score" }))) return;
+    if (!(await ask({ title: "Accept the reported score?", body: "Ratings and the ladder update as if both players had confirmed it.", confirm: "Accept score" }))) return false;
     await rpc("admin_accept_proposed_score", { p_id: b.dataset.accept }); toast("Score accepted");
-  }, loadMatches)));
+  }, reloadMatches)));
   el.querySelectorAll("[data-cancel]").forEach((b) => (b.onclick = () => act(async () => {
-    const reason = await ask({ title: "Cancel this challenge?", body: "Both players see it as cancelled.", input: "Reason (optional)", confirm: "Cancel challenge", danger: true }); if (reason === null) return;
+    const reason = await ask({ title: "Cancel this challenge?", body: "Both players see it as cancelled.", input: "Reason (optional)", confirm: "Cancel challenge", danger: true }); if (reason === null) return false;
     await rpc("admin_cancel_challenge", { p_id: b.dataset.cancel, p_reason: reason }); toast("Challenge cancelled");
-  }, loadMatches)));
+  }, reloadMatches)));
   el.querySelectorAll("[data-void]").forEach((b) => (b.onclick = () => act(async () => {
-    const reason = await ask({ title: "Void this match?", body: "It's marked void here. The app still counts it in both players' records, and the rating changes it caused stay.", input: "Reason (optional)", confirm: "Void match", danger: true }); if (reason === null) return;
+    const reason = await ask({ title: "Void this match?", body: "It's marked void here. The app still counts it in both players' records, and the rating changes it caused stay.", input: "Reason (optional)", confirm: "Void match", danger: true }); if (reason === null) return false;
     await rpc("admin_void_match", { p_id: b.dataset.void, p_reason: reason }); toast("Match voided");
-  }, loadMatches)));
+  }, reloadMatches)));
   el.querySelectorAll("[data-dvoid]").forEach((b) => (b.onclick = () => act(async () => {
-    const reason = await ask({ title: "Void this doubles match?", body: "It comes off the standings for both teams.", input: "Reason (optional)", confirm: "Void match", danger: true }); if (reason === null) return;
+    const reason = await ask({ title: "Void this doubles match?", body: "It comes off the standings for both teams.", input: "Reason (optional)", confirm: "Void match", danger: true }); if (reason === null) return false;
     await rpc("admin_void_doubles_match", { p_id: b.dataset.dvoid, p_reason: reason }); toast("Match voided");
-  }, loadMatches)));
+  }, reloadMatches)));
   el.querySelectorAll("[data-fcancel]").forEach((b) => (b.onclick = () => act(async () => {
-    if (!(await ask({ title: "Cancel this Flex request?", body: "Anyone who joined sees it as cancelled.", confirm: "Cancel request", danger: true }))) return;
+    if (!(await ask({ title: "Cancel this Flex request?", body: "Anyone who joined sees it as cancelled.", confirm: "Cancel request", danger: true }))) return false;
     await rpc("admin_cancel_flex", { p_id: b.dataset.fcancel }); toast("Flex request cancelled");
-  }, loadMatches)));
+  }, reloadMatches)));
 }
 
 // ---------------------------------------------------------------- announce
@@ -608,7 +616,7 @@ async function loadAnnounce() {
       const who = msg.p_player ? f.player.selectedOptions[0].textContent : null;
       const n = await rpc("admin_announce", { ...msg, p_send: false });
       if (!n) return toast("Nobody matches that audience.", true);
-      if (!(await ask({ title: `Send to ${who ?? people(n)}?`, body: `<b>${esc(msg.p_title)}</b><br>${esc(msg.p_body)}<br><br>It goes out as a push notification now and can't be unsent.`, confirm: who ? "Send" : `Send to ${n}`, danger: true }))) return;
+      if (!(await ask({ title: `Send to ${who ?? people(n)}?`, body: `<b>${esc(msg.p_title)}</b><br>${esc(msg.p_body)}<br><br>It goes out as a push notification now and can't be unsent.`, confirm: who ? "Send" : `Send to ${n}`, danger: true }))) return false;
       const sent = await rpc("admin_announce", { ...msg, p_send: true });
       toast(`Sent to ${people(sent)}`);
       f.reset(); f.player.innerHTML = ""; sync(); $("#a-n").textContent = "";
@@ -686,7 +694,7 @@ async function loadSettings() {
     catch (err) { toast(err.message, true); e.target.checked = !e.target.checked; }
   };
   $("#save-url").onclick = async () => {
-    if (!(await ask({ title: "Save the App Store link?", body: `Invite texts will link to ${esc($("#store-url").value.trim())}.`, confirm: "Save link" }))) return;
+    if (!(await ask({ title: "Save the App Store link?", body: `Invite texts will link to ${esc($("#store-url").value.trim())}.`, confirm: "Save link" }))) return false;
     try { await rpc("admin_set_setting", { p_key: "app_store_url", p_value: $("#store-url").value.trim() }); toast("Saved"); }
     catch (err) { toast(err.message, true); }
   };
