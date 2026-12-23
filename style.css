@@ -1,7 +1,7 @@
 :root {
   --mauve: #7A5468; --mauve-dark: #4A2F3E; --ball: #DCE34A;
-  --bg: #F6F1EC; --card: #FFFCFA; --text: #231E1E; --sub: #786C67;
-  --line: #E7DCD3; --good: #3F8F5A; --warn: #C27A2C; --bad: #B9483A;
+  --bg: #F6F1EC; --card: #FFFCFA; --text: #231E1E; --sub: #6B605B;
+  --line: #E7DCD3; --good: #2C6B42; --warn: #87500F; --bad: #A23A2D;
 }
 * { box-sizing: border-box; }
 body { margin: 0; font: 15px/1.45 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", sans-serif; background: var(--bg); color: var(--text); }
@@ -16,7 +16,7 @@ nav button.active { background: var(--mauve); color: #fff; }
 .who { color: var(--sub); font-size: 13px; display: flex; gap: 10px; align-items: center; }
 main { max-width: 1100px; margin: 0 auto; padding: 24px 16px 60px; }
 h2 { font-size: 13px; letter-spacing: .08em; text-transform: uppercase; color: var(--sub); margin: 28px 0 10px; }
-.card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 16px; margin-bottom: 12px; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 16px; margin-bottom: 12px; overflow-x: auto; }
 .narrow { max-width: 360px; margin: 12vh auto; display: flex; flex-direction: column; gap: 12px; }
 label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--sub); }
 input, select, textarea { font: inherit; padding: 9px 11px; border: 1px solid var(--line); border-radius: 9px; background: #fff; color: var(--text); width: 100%; }
@@ -57,3 +57,4 @@ pre { white-space: pre-wrap; font-size: 12px; background: #F3EBE5; padding: 10px
 .modal p { margin: 0 0 6px; color: var(--sub); font-size: 14px; }
 .modal-input { margin-top: 8px; }
 button.btn.danger.strong { background: var(--bad); color: #fff; font-weight: 600; }
+:focus-visible { outline: 2px solid var(--mauve); outline-offset: 2px; }

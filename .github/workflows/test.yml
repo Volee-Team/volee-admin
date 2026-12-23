@@ -1,0 +1,19 @@
+name: test
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      # Pinned to a release at least two weeks old when added.
+      - run: npm install --no-save --ignore-scripts playwright@1.65.2
+      - run: npx playwright install --with-deps chromium
+      - run: node tests/admin.test.mjs

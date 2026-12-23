@@ -4,6 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
+<!-- Only this page's own scripts may run, and it may only talk to Volee's
+     database. style= attributes need 'unsafe-inline' for styles. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src https://nkkgpoohmndngvivttdc.supabase.co; img-src 'self' data:; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
 <title>Volee Admin</title>
 <link rel="stylesheet" href="style.css">
 </head>
@@ -14,7 +18,7 @@
     <label>Email<input id="login" type="email" autocomplete="username" required></label>
     <label>Password<input id="password" type="password" autocomplete="current-password" required></label>
     <button type="submit" class="primary">Sign in</button>
-    <p id="signin-error" class="error"></p>
+    <p id="signin-error" class="error" role="alert"></p>
     <p class="muted small">Only Volee admins can see anything here.</p>
   </form>
 </div>
@@ -40,7 +44,7 @@
     <section id="tab-seasons" class="hidden"></section>
     <section id="tab-players" class="hidden">
       <div class="card">
-        <input id="player-q" placeholder="Search by name, username or email" autocomplete="off">
+        <input id="player-q" aria-label="Search players" placeholder="Search by name, username or email" autocomplete="off">
       </div>
       <div id="player-results"></div>
       <div id="player-detail"></div>
@@ -51,9 +55,10 @@
     <section id="tab-activity" class="hidden"></section>
     <section id="tab-settings" class="hidden"></section>
   </main>
-  <div id="toast" class="toast hidden"></div>
-</div>
+  </div>
+<div id="toast" class="toast hidden" role="status"></div>
 
+<script src="vendor/supabase-js-2.120.0.js"></script>
 <script type="module" src="app.js"></script>
 </body>
 </html>
