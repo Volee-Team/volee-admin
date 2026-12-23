@@ -17,9 +17,19 @@ Sections:
 - Matches: open singles challenges (cancel, accept a reported score), singles and
   doubles matches (void), Flex requests (cancel).
 - Safety: reports, doubles alerts, sandbagger flags, kids turning 18, feedback.
-- Announce: push + in-app message to everyone, adults, juniors, parents, a city or
+- Announce: push and in-app message to everyone, adults, juniors, parents, a city or
   one player, with a recipient count first.
 - Settings: switches, ML shadow scoreboard.
 - Activity: every admin change, who made it and when.
 
 Run locally: `python3 -m http.server 8770` and open http://localhost:8770.
+
+Tests: `node tests/admin.test.mjs` (Playwright, pinned in
+`.github/workflows/test.yml`). They run the real page against a fake database;
+nothing reaches production. GitHub Pages publishes `main`, so merge only with
+the `test` check green.
+
+`vendor/supabase-js-*.js` is the UMD file from the npm package
+`@supabase/supabase-js` at the version in its name, unmodified. To update: pick
+a release at least two weeks old, `npm pack` it, copy `dist/umd/supabase.js`,
+and change the name in `index.html`.
